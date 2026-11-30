@@ -4079,6 +4079,7 @@ function createOther(p) {
     admin: !!p.admin,
     prs: p.prs | 0, // merged pull requests: the contributor badge
     n: Number.isInteger(p.n) ? p.n : -1, // account number (-1: no account), for the profile
+    links: p.links || null,
   };
   mesh.position.copy(o.target);
   others.set(p.id, o);
@@ -4149,7 +4150,8 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    const gl = social.guestLinks();
+    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), x: pos.x, z: pos.z, dir, key: PLAYER_KEY, ...((gl.linkedin || gl.site) && { links: gl }) }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -4194,6 +4196,13 @@ function connect() {
     else if (m.t === "acct") {
       const o = others.get(m.id);
       if (o) o.n = m.n;
+    }
+    else if (m.t === "guest-links") {
+      if (m.id === myId) social.onGuestLinks(m.links);
+      else {
+        const o = others.get(m.id);
+        if (o) o.links = m.links || null;
+      }
     }
     else if (m.t === "history") {
       // what was said before we arrived, one list per scope (also on reconnect, so start clean)
@@ -4573,8 +4582,8 @@ function nameClicked(e, id, seen) {
   const mine = !id || id === myId || id === "me";
   const o = mine ? null : others.get(id);
   const who = mine
-    ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), n: social.myAccount(), online: true }
-    : { ...seen, id, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, online: true }) };
+    ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), n: social.myAccount(), self: true, links: social.guestLinks(), online: true }
+    : { ...seen, id, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, links: o.links, online: true }) };
   if (IS_ADMIN && !mine) return openModMenu(e, id, who.name, who);
   social.openProfile(who.n ?? -1, who);
 }

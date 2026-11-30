@@ -130,6 +130,15 @@ export function installSocial(Room, { cleanText }) {
     },
     async social(ws, p, m, fail) {
       if (m.t === "profile") return this.sendProfile(ws, p, accountNumber(m.n));
+      if (m.t === "links" && p.acct == null) {
+        const checked = cleanLinks({ linkedin: m.linkedin, site: m.site }, badName);
+        if (checked.error) return fail(checked.error);
+        const links = { ...(checked.links.linkedin && { linkedin: checked.links.linkedin }), ...(checked.links.site && { site: checked.links.site }) };
+        p.links = Object.keys(links).length ? links : null;
+        ws.serializeAttachment(p);
+        this.broadcast({ t: "guest-links", id: p.id, links: shownLinks(p.links, null) }, null, p.room);
+        return;
+      }
       if (p.acct == null) return fail("connect github to create an account first");
       if (m.t === "friends") return this.sendFriends(p.acct, null, [ws]);
       if (m.t === "bio") {

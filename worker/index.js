@@ -207,6 +207,7 @@ import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
+import { cleanLinks, shownLinks } from "./links.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 
@@ -785,7 +786,8 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    const guestLinks = p.acct == null && p.links ? shownLinks(p.links, null) : null;
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1, ...(guestLinks && (guestLinks.linkedin || guestLinks.site) && { links: guestLinks }) };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -890,6 +892,12 @@ export class Room {
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
       p.joinedAt = Date.now();
       if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
+      if (p.acct == null && m.links && typeof m.links === "object") {
+        const checked = cleanLinks({ linkedin: m.links.linkedin, site: m.links.site }, badName);
+        if (!checked.error && (checked.links.linkedin || checked.links.site)) {
+          p.links = { ...(checked.links.linkedin && { linkedin: checked.links.linkedin }), ...(checked.links.site && { site: checked.links.site }) };
+        }
+      }
       ws.serializeAttachment(p);
       // the newest tab wins, in any scene: the same browser's other characters leave
       if (p.key) this.replaceOthers(ws, p.key);

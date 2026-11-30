@@ -91,7 +91,25 @@ export function setupSocial(game) {
   let active = "global"; // the tab open in the chat panel: "global", "local" or an account number
   let lastRoom = "global"; // the room chat (global or local) open last: where a private chat closes back to
   const isRoom = (tab) => tab === "global" || tab === "local";
-  let shown = null; // the profile on screen: an account number, or "guest"
+  let shown = null; // the profile on screen: an account number, "guest-self", or "guest"
+  const loadGuestLinks = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("lofi-links") || "{}");
+      const checked = cleanLinks({ linkedin: raw?.linkedin, site: raw?.site });
+      if (!checked.error) {
+        return { ...(checked.links.linkedin && { linkedin: checked.links.linkedin }), ...(checked.links.site && { site: checked.links.site }) };
+      }
+    } catch {}
+    return {};
+  };
+  let guestLinks = loadGuestLinks();
+  const saveGuestLinks = (links) => {
+    guestLinks = { ...(links?.linkedin && { linkedin: links.linkedin }), ...(links?.site && { site: links.site }) };
+    try {
+      if (guestLinks.linkedin || guestLinks.site) localStorage.setItem("lofi-links", JSON.stringify(guestLinks));
+      else localStorage.removeItem("lofi-links");
+    } catch {}
+  };
   const known = (n) => friends.friends.find((f) => f.n === n) || friends.chats.find((f) => f.n === n);
 
   // ---- the top card and the start screen: my account and my friends ----
@@ -179,11 +197,26 @@ export function setupSocial(game) {
   function openProfile(n, seen = {}) {
     friendsCard.hidden = true;
     const asked = n >= 0 && game.send({ t: "profile", n });
-    shown = asked ? n : "guest";
+    const guestSelf = !asked && !!seen.self;
+    shown = guestSelf ? "guest-self" : asked ? n : "guest";
     seenNow = seen;
     const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
+    let links = linksRow((guestSelf ? guestLinks : seen.links) || {});
+    const swapLinks = (next) => (links.replaceWith(next), (links = next));
+    const acts = [];
+    if (guestSelf) {
+      acts.push(
+        icon("link", "edit your links", () => swapLinks(linksForm({ links: guestLinks, guest: true }, () => swapLinks(linksRow(guestLinks))))),
+        icon("github", "log in", () => (closeAll(), game.login()), "github"),
+      );
+    }
     const more = extraActions();
-    profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
+    profile.replaceChildren(
+      head(seen, asked ? `#${n}` : ""),
+      ...body,
+      ...(asked ? [] : [links]),
+      ...((acts.length || more.length) ? [$("div", { className: "actions" }, ...acts, ...more)] : []),
+    );
     profile.hidden = false;
   }
   // the game's own buttons for the player on screen (e.g. a rock, paper, scissors challenge)
@@ -309,7 +342,7 @@ export function setupSocial(game) {
       row.append(a);
     };
     if (links.github) add(githubUrl(links.github), ICON.github, "@" + links.github);
-    if (links.linkedin) add(linkedinUrl(links.linkedin), ICON.linkedin, "linkedin");
+    if (links.linkedin) add(linkedinUrl(links.linkedin), ICON.linkedin, "in/" + links.linkedin);
     if (links.site) add(links.site, ICON.site, new URL(links.site).hostname.replace(/^www\./, ""));
     return row;
   }
@@ -320,12 +353,15 @@ export function setupSocial(game) {
       input.setAttribute("aria-label", label);
       return input;
     };
-    const github = $("input", { type: "checkbox", checked: !!m.showGithub });
+    const github = $("input", { type: "checkbox", checked: !m.guest && !!m.showGithub, disabled: !!m.guest });
     const linkedin = field({ value: m.links?.linkedin || "", maxLength: 200, placeholder: "your-handle" }, "linkedin handle");
     const site = field({ value: m.links?.site || "", maxLength: SITE_MAX + 8, placeholder: "https://your-site.com" }, "your site");
     const error = $("small", { className: "err", role: "alert" });
+    const githubLabel = m.guest
+      ? $("label", {}, github, "log in with github to show your github")
+      : $("label", {}, github, "show my github ", $("b", { textContent: "@" + (m.login || "") }));
     const form = $("form", { className: "edit-links" },
-      $("label", {}, github, "show my github ", $("b", { textContent: "@" + (m.login || "") })),
+      githubLabel,
       $("label", {}, $("span", { className: "pre", textContent: "linkedin.com/in/" }), linkedin),
       $("label", {}, $("span", { className: "pre", textContent: "site" }), site),
       error,
@@ -335,7 +371,7 @@ export function setupSocial(game) {
     );
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const checked = cleanLinks({ github: github.checked, linkedin: linkedin.value, site: site.value });
+      const checked = cleanLinks({ github: !m.guest && github.checked, linkedin: linkedin.value, site: site.value });
       if (checked.error) return (error.textContent = checked.error);
       if (!game.send({ t: "links", ...checked.links })) return (error.textContent = "you are offline: try again in a moment");
       error.textContent = "";
@@ -771,6 +807,11 @@ export function setupSocial(game) {
     sessionEnded,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
+    guestLinks: () => ({ ...guestLinks }),
+    onGuestLinks(links) {
+      saveGuestLinks(links || {});
+      if (shown === "guest-self") openProfile(-1, { ...game.me(), self: true, links: guestLinks, online: true });
+    },
     openProfile,
     isOpen: () => !profile.hidden || !friendsCard.hidden,
   };
